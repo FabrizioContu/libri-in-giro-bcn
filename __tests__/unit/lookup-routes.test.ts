@@ -52,10 +52,13 @@ describe("GET /api/lookup/isbn", () => {
     expect(res.status).toBe(404);
   });
 
-  it("returns 502 when upstream fails", async () => {
-    vi.mocked(lookupBookByIsbn).mockRejectedValueOnce(new Error("down"));
+  it("returns 502 when upstream fails and logs the reason", async () => {
+    const errorLog = vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.mocked(lookupBookByIsbn).mockRejectedValueOnce(new Error("All ISBN sources failed"));
     const res = await getIsbn(req("/api/lookup/isbn?isbn=9788804668237"));
     expect(res.status).toBe(502);
+    expect(errorLog).toHaveBeenCalledWith("[lookup/isbn] 9788804668237: All ISBN sources failed");
+    errorLog.mockRestore();
   });
 });
 

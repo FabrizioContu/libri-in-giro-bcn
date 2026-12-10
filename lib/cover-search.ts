@@ -1,4 +1,4 @@
-const TIMEOUT_MS = 5000;
+import { TIMEOUT_MS, openLibraryHeaders, withGoogleBooksKey } from "./book-apis";
 
 export async function fetchCoverByTitleAuthor(
   titolo: string,
@@ -7,7 +7,7 @@ export async function fetchCoverByTitleAuthor(
   try {
     const olRes = await fetch(
       `https://openlibrary.org/search.json?title=${encodeURIComponent(titolo)}&author=${encodeURIComponent(autore)}&limit=1&fields=cover_i`,
-      { signal: AbortSignal.timeout(TIMEOUT_MS) }
+      { headers: openLibraryHeaders(), signal: AbortSignal.timeout(TIMEOUT_MS) }
     );
     const olData = await olRes.json();
     const coverId = olData.docs?.[0]?.cover_i;
@@ -16,7 +16,9 @@ export async function fetchCoverByTitleAuthor(
     }
 
     const gbRes = await fetch(
-      `https://www.googleapis.com/books/v1/volumes?q=intitle:${encodeURIComponent(titolo)}+inauthor:${encodeURIComponent(autore)}&maxResults=1`,
+      withGoogleBooksKey(
+        `https://www.googleapis.com/books/v1/volumes?q=intitle:${encodeURIComponent(titolo)}+inauthor:${encodeURIComponent(autore)}&maxResults=1`
+      ),
       { signal: AbortSignal.timeout(TIMEOUT_MS) }
     );
     const gbData = await gbRes.json();
