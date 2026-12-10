@@ -76,6 +76,19 @@ describe("fetchCoverByTitleAuthor", () => {
     expect(result).toBeNull();
   });
 
+  it("identifies the app to Open Library and sends the Google Books key when set", async () => {
+    vi.stubEnv("GOOGLE_BOOKS_API_KEY", "test-key");
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce({ json: () => Promise.resolve({ docs: [] }) })
+      .mockResolvedValueOnce({ json: () => Promise.resolve({ items: [] }) });
+    vi.stubGlobal("fetch", fetchMock);
+
+    await fetchCoverByTitleAuthor("Il nome della rosa", "Eco");
+    expect(fetchMock.mock.calls[0][1].headers["User-Agent"]).toMatch(/^LibriInGiroBCN\//);
+    expect(fetchMock.mock.calls[1][0]).toMatch(/&key=test-key$/);
+    vi.unstubAllEnvs();
+  });
+
   it("returns null on network error", async () => {
     vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("Network error")));
 

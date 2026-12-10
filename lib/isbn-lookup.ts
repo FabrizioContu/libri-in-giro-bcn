@@ -1,3 +1,11 @@
+import {
+  TIMEOUT_MS,
+  errorMessage,
+  fetchOpenLibrary,
+  openLibraryHeaders,
+  withGoogleBooksKey,
+} from "./book-apis";
+
 export const ISBN13_RE = /^97[89]\d{10}$/;
 
 export interface IsbnLookupResult {
@@ -5,8 +13,6 @@ export interface IsbnLookupResult {
   autore: string;
   copertina_url: string | null;
 }
-
-const TIMEOUT_MS = 5000;
 
 // Senza ?default=false Open Library risponde 200 con un GIF trasparente 1x1
 // quando la copertina non esiste: il form mostrava "Copertina dall'ISBN" vuota.
@@ -17,6 +23,7 @@ async function openLibraryCover(isbn: string): Promise<string | null> {
     const res = await fetch(url, {
       method: "HEAD",
       redirect: "manual",
+      headers: openLibraryHeaders(),
       signal: AbortSignal.timeout(TIMEOUT_MS),
     });
     return res.status >= 200 && res.status < 400 ? url : null;
@@ -26,9 +33,8 @@ async function openLibraryCover(isbn: string): Promise<string | null> {
 }
 
 async function fromOpenLibrary(isbn: string): Promise<IsbnLookupResult | null> {
-  const res = await fetch(
-    `https://openlibrary.org/api/books?bibkeys=ISBN:${isbn}&format=json&jscmd=data`,
-    { signal: AbortSignal.timeout(TIMEOUT_MS) }
+  const res = await fetchOpenLibrary(
+    `https://openlibrary.org/api/books?bibkeys=ISBN:${isbn}&format=json&jscmd=data`
   );
   if (!res.ok) throw new Error(`Open Library ${res.status}`);
   const book = (await res.json())[`ISBN:${isbn}`];
@@ -43,7 +49,7 @@ async function fromOpenLibrary(isbn: string): Promise<IsbnLookupResult | null> {
 
 async function fromGoogleBooks(isbn: string): Promise<IsbnLookupResult | null> {
   const res = await fetch(
-    `https://www.googleapis.com/books/v1/volumes?q=isbn:${isbn}`,
+    withGoogleBooksKey(`https://www.googleapis.com/books/v1/volumes?q=isbn:${isbn}`),
     { signal: AbortSignal.timeout(TIMEOUT_MS) }
   );
   if (!res.ok) throw new Error(`Google Books ${res.status}`);
@@ -56,20 +62,27 @@ async function fromGoogleBooks(isbn: string): Promise<IsbnLookupResult | null> {
   };
 }
 
+// Nomi espliciti: in produzione il bundle server è minificato e fn.name non dice nulla.
+const SOURCES = [
+  { name: "Open Library", lookup: fromOpenLibrary },
+  { name: "Google Books", lookup: fromGoogleBooks },
+];
+
 // Ritorna null se nessuna fonte conosce l'ISBN. Lancia solo se TUTTE le fonti
-// sono in errore: Google Books senza API key va spesso in 429 (quota condivisa
-// per IP del server) e un "riprova" lì non servirebbe a nulla.
+// sono in errore: Google Books senza API key va spesso in 429 (quota condivisa)
+// e un "riprova" lì non servirebbe a nulla.
 export async function lookupBookByIsbn(isbn: string): Promise<IsbnLookupResult | null> {
   let failures = 0;
-  const sources = [fromOpenLibrary, fromGoogleBooks];
-  for (const source of sources) {
+  for (const { name, lookup } of SOURCES) {
     try {
-      const book = await source(isbn);
+      const book = await lookup(isbn);
       if (book) return book;
-    } catch {
+    } catch (err) {
       failures++;
+      // Senza questo log un 502 in produzione non dice quale fonte è caduta né perché.
+      console.warn(`[isbn-lookup] ${name} failed for ${isbn}: ${errorMessage(err)}`);
     }
   }
-  if (failures === sources.length) throw new Error("All ISBN sources failed");
+  if (failures === SOURCES.length) throw new Error("All ISBN sources failed");
   return null;
 }
